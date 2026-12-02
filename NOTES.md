@@ -1,10 +1,16 @@
-# Layer 1 test findings
+# Notes from testing
 
-Issues found during real-container testing and addressed:
+## Four things I would bring up in an interview
 
-1. **Workload cap made the memory thresholds unreachable.** Codex capped `/work` at 50% of the limit, which made every alert threshold unreachable; I only found it by running the load test. The endpoint now uses `RAMWATCH_WORK_CAP_PERCENT` (default `110`) against the cgroup limit. `/work` is a test-only endpoint that deliberately allocates and touches memory and can take the service down. It is disabled by default with `RAMWATCH_ENABLE_WORK=false`; compose enables it for the demo.
-2. **Recommendations changed too quickly and mislabeled headroom.** They now remain `insufficient-data` until the minimum observation window has elapsed (default `10m`, configurable with `RAMWATCH_MIN_OBSERVATION`). Based on peak working set, below 30% is `over-provisioned`, 30–80% is `right-sized`, and above 80% is `raise-limit`.
-3. **GOMEMLIMIT configuration was unclear.** The service reads the cgroup limit at startup and calls `debug.SetMemoryLimit` with approximately 85% of that limit. The monitor refreshes it every 250ms from the current cgroup limit, so a changed limit is picked up; compose does not set a fixed value.
-4. **The allocation count was mislabeled as a concurrency cap.** Four retained allocations limited the test to about 42% of the container limit even though the byte cap allowed more. The held-allocation count limit is removed. The endpoint now limits only two in-flight allocation requests and separately enforces the configured total held-byte percentage cap.
-5. **Event logs omitted current memory usage.** Workload, startup, and shutdown events now report the current working-set percentage when the cgroup reader succeeds.
-6. **Cached test output was misread as missing tests.** The cap and observation-window tests had already been added and were validly cached. Added additional assertions for the two-request in-flight limit and event-log memory percentage; `go test ./...` is rerun after these changes.
+- I use the cgroup working set (`memory.current - inactive_file`) for usage and recommendations. Counting page cache as active memory would have produced false pressure signals.
+- An unlimited cgroup now reports `no-limit`; it no longer gets a confident but wrong sizing recommendation.
+- Unit tests passed while real load exposed a protective-exit gap: a 25 MiB allocation jumped from the threshold to 99.97%. Sampling each 1 MiB chunk brought the observed exit down to 95.63%. I also persist the peak before exiting so the restart keeps the evidence.
+- The healthcheck originally assumed port 8080. It now derives the loopback port from `RAMWATCH_ADDR`, avoiding a healthy service being marked unhealthy after a port change.
+
+## Other fixes from the same review cycle
+
+I added per-IP token-bucket limits with health and metrics exemptions, `Retry-After`, and a Prometheus rejection counter. HTTP request logs now include request ID, method, path, status, duration and memory percentage, and go to JSON stdout and the rotated file. `X-Request-ID` is returned to callers.
+
+The work endpoint checks projected memory before allocating and samples after each 1 MiB touch. Peak state changes stay in memory during that loop; state snapshots are written outside the state lock at request end, before protective exit, and by the monitor at five-second intervals when dirty. Only the monitor advances the CPU sampling baseline; API reads report its last sample.
+
+Rotation/write failures and close warnings use separate counters. Verification: `go vet ./...` and `go test -race -count=1 -cover ./...` pass. Docker was verified separately by the user; I did not run it here.

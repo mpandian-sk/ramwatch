@@ -20,6 +20,10 @@ type Usage struct {
 // Reader isolates cgroup access so service tests can use fixture directories.
 type Reader interface{ Read() (Usage, error) }
 
+// CPUSampler advances the cumulative CPU baseline and computes one interval sample.
+// The service monitor is the sole caller; API reads only return the cached percentage.
+type CPUSampler interface{ SampleCPU() (Usage, error) }
+
 type FileReader struct {
 	Dir         string
 	mu          sync.Mutex
@@ -31,6 +35,14 @@ type FileReader struct {
 func New(dir string) *FileReader { return &FileReader{Dir: dir} }
 
 func (r *FileReader) Read() (Usage, error) {
+	return r.read(false)
+}
+
+func (r *FileReader) SampleCPU() (Usage, error) {
+	return r.read(true)
+}
+
+func (r *FileReader) read(sampleCPU bool) (Usage, error) {
 	read := func(name string) ([]byte, error) { return os.ReadFile(filepath.Join(r.Dir, name)) }
 	current, err := readUint(r.Dir, "memory.current")
 	if err != nil {
@@ -67,19 +79,21 @@ func (r *FileReader) Read() (Usage, error) {
 			cpus = quota / period
 		}
 	}
-	now := time.Now()
 	r.mu.Lock()
-	if !r.lastCPUTime.IsZero() && now.After(r.lastCPUTime) && usage >= r.lastCPUUsec {
-		elapsed := float64(now.Sub(r.lastCPUTime).Microseconds())
-		if elapsed > 0 {
-			cores := cpus
-			if cores == 0 {
-				cores = 1
+	if sampleCPU {
+		now := time.Now()
+		if !r.lastCPUTime.IsZero() && now.After(r.lastCPUTime) && usage >= r.lastCPUUsec {
+			elapsed := float64(now.Sub(r.lastCPUTime).Microseconds())
+			if elapsed > 0 {
+				cores := cpus
+				if cores == 0 {
+					cores = 1
+				}
+				r.cpuPercent = float64(usage-r.lastCPUUsec) / elapsed / cores * 100
 			}
-			r.cpuPercent = float64(usage-r.lastCPUUsec) / elapsed / cores * 100
 		}
+		r.lastCPUUsec, r.lastCPUTime = usage, now
 	}
-	r.lastCPUUsec, r.lastCPUTime = usage, now
 	percent := r.cpuPercent
 	r.mu.Unlock()
 	return Usage{Current: current, Working: working, Limit: limit, CPUUsec: usage, CPULimitCores: cpus, CPUPercent: percent}, nil

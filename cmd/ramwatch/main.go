@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -27,8 +29,19 @@ func main() {
 	}
 }
 func healthcheck() int {
-	client := http.Client{Timeout: 2 * time.Second}
-	resp, err := client.Get(env("RAMWATCH_HEALTH_URL", "http://127.0.0.1:8080/healthz"))
+	return healthcheckWithEnv(&http.Client{Timeout: 2 * time.Second})
+}
+
+func healthcheckWithEnv(client *http.Client) int {
+	address, err := healthcheckAddress(os.Getenv("RAMWATCH_HEALTH_URL"), env("RAMWATCH_ADDR", ":8080"))
+	if err != nil {
+		return 1
+	}
+	return healthcheckWithClient(client, address)
+}
+
+func healthcheckWithClient(client *http.Client, address string) int {
+	resp, err := client.Get(address)
 	if err != nil {
 		return 1
 	}
@@ -37,6 +50,17 @@ func healthcheck() int {
 		return 1
 	}
 	return 0
+}
+
+func healthcheckAddress(override, listenAddr string) (string, error) {
+	if override != "" {
+		return override, nil
+	}
+	_, port, err := net.SplitHostPort(listenAddr)
+	if err != nil || port == "" {
+		return "", fmt.Errorf("RAMWATCH_ADDR must include a port for healthcheck: %q", listenAddr)
+	}
+	return "http://" + net.JoinHostPort("127.0.0.1", port) + "/healthz", nil
 }
 func run() error {
 	cgroupDir := env("RAMWATCH_CGROUP_DIR", "/sys/fs/cgroup")
@@ -61,7 +85,15 @@ func run() error {
 	if err != nil || minimumObservation <= 0 {
 		return fmt.Errorf("RAMWATCH_MIN_OBSERVATION must be a positive duration")
 	}
-	s, err := service.New(service.Config{Reader: reader, DataDir: env("RAMWATCH_DATA_DIR", "/data"), Logger: logger, Exit: os.Exit, EnableWork: enableWork, WorkCapPercent: workCapPercent, MinimumObservation: minimumObservation})
+	rateLimit, err := envFloat("RAMWATCH_RATE_LIMIT", 5)
+	if err != nil {
+		return err
+	}
+	rateBurst, err := envPositiveInt("RAMWATCH_RATE_BURST", 20)
+	if err != nil {
+		return err
+	}
+	s, err := service.New(service.Config{Reader: reader, DataDir: env("RAMWATCH_DATA_DIR", "/data"), Logger: logger, Exit: exitAfterRequestLog, EnableWork: enableWork, WorkCapPercent: workCapPercent, MinimumObservation: minimumObservation, RateLimitRate: rateLimit, RateLimitBurst: rateBurst})
 	if err != nil {
 		return err
 	}
@@ -69,7 +101,7 @@ func run() error {
 	httpServer := &http.Server{Addr: addr, Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	go s.Monitor(ctx, 250*time.Millisecond)
+	go s.Monitor(ctx, time.Second)
 	done := make(chan error, 1)
 	go func() { done <- httpServer.ListenAndServe() }()
 	logger.Event("info", "server_start", currentMemoryPercent(reader), "")
@@ -93,6 +125,11 @@ func run() error {
 		logger.Event("info", "server_stop", currentMemoryPercent(reader), "")
 		return nil
 	}
+}
+
+func exitAfterRequestLog(code int) {
+	// Let the flushed response return through request logging before terminating the process.
+	time.AfterFunc(50*time.Millisecond, func() { os.Exit(code) })
 }
 
 func currentMemoryPercent(reader cgroup.Reader) float64 {
@@ -129,6 +166,30 @@ func envUint(key string, fallback uint64) (uint64, error) {
 	}
 	n, err := strconv.ParseUint(v, 10, 64)
 	if err != nil || n == 0 {
+		return 0, fmt.Errorf("%s must be a positive integer", key)
+	}
+	return n, nil
+}
+
+func envFloat(key string, fallback float64) (float64, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback, nil
+	}
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil || n <= 0 || math.IsNaN(n) || math.IsInf(n, 0) {
+		return 0, fmt.Errorf("%s must be a positive finite number", key)
+	}
+	return n, nil
+}
+
+func envPositiveInt(key string, fallback int) (int, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n <= 0 {
 		return 0, fmt.Errorf("%s must be a positive integer", key)
 	}
 	return n, nil

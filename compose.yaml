@@ -14,6 +14,8 @@ services:
       RAMWATCH_ENABLE_WORK: "true"
       RAMWATCH_WORK_CAP_PERCENT: "110"
       RAMWATCH_MIN_OBSERVATION: 10m
+      RAMWATCH_RATE_LIMIT: "5"
+      RAMWATCH_RATE_BURST: "20"
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
