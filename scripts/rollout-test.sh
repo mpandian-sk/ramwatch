@@ -41,9 +41,13 @@ in_status && /^[[:space:]]*\[[0-9][0-9][0-9]\]/ {
   code=$1; gsub(/[\[\]]/, "", code); count=$2; total+=count;
   if (code != "200") bad+=count;
 }
-in_errors && /^[[:space:]]*\[/ {
-  count=$NF;
-  if (count ~ /responses?$/) count=$(NF-1);
+# hey prints an error line as `  [6]<tab>Get "...": ... connection reset by peer`.
+# The count is the FIRST field, in brackets. Reading $NF took the last word of
+# the message instead -- "peer", which is 0 as a number -- so this reported
+# transport_errors=0 against a run that really dropped six requests, and the
+# check below could never fail. Verified against the captured output of that run.
+in_errors && /^[[:space:]]*\[[0-9]+\]/ {
+  count=$1; gsub(/[\[\]]/, "", count);
   errors += count+0;
 }
 END { print total+0, bad+0, errors+0 }

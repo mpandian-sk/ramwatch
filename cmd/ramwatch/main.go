@@ -117,6 +117,14 @@ func run() error {
 		return err
 	case <-ctx.Done():
 		s.BeginShutdown()
+		// Shutdown closes idle keep-alive connections the moment it runs, and a
+		// client that writes a request onto one in that instant gets a reset
+		// rather than a response. Measured during a kind rolling restart: 6
+		// resets in 407,733 requests. The delay below fixes endpoint
+		// propagation, not connection reuse, so retire the connections first --
+		// this makes every reply carry `Connection: close`, so clients stop
+		// reusing them during the drain and Shutdown finds nothing idle to cut.
+		httpServer.SetKeepAlivesEnabled(false)
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		timer := time.NewTimer(shutdownDelay)

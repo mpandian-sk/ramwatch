@@ -133,9 +133,38 @@ make rollout-test
 ```
 
 `make rollout-test` sends 60 seconds of traffic to `/healthz` while restarting
-the Deployment. It prints the measured request count and fails if any response
-is non-200 or any transport error occurs. This repository does not record a
-sample count until that local test has actually run.
+the Deployment, and fails if any response is non-200 or any transport error
+occurs. Two consecutive runs against the same image:
+
+| | requests | non-200 | transport errors |
+|---|---|---|---|
+| run 1 | 392,292 | 0 | **7** (`connection reset by peer`) |
+| run 2 | 407,041 | 0 | 0 |
+
+**So it is not reliably lossless, and that is the honest result.** No request
+ever got a bad *response* — every reply received was a 200. What is lost is a
+handful of connections, around 0.002% of a run, and only sometimes.
+
+Two things came out of chasing it. The server now calls
+`SetKeepAlivesEnabled(false)` before the drain, so replies carry
+`Connection: close` and clients retire connections instead of writing onto one
+that `Shutdown` is about to close. That is a real fix and it belongs there, but
+it did not make the resets go away, so it was not the whole cause. The
+remaining suspect is the path rather than the app: a client connection reaching
+a pod through a NodePort is pinned to that pod by conntrack, and when the pod
+goes away the kernel resets it no matter how gracefully the process exited. An
+application cannot drain a connection the kernel has already bound elsewhere;
+an ingress or load balancer that drains its own backends can, and clients that
+retry an idempotent GET would not notice either way. **That is a hypothesis
+with evidence for it, not something this repository has isolated** — running
+the same load against the ClusterIP from inside the cluster would settle it.
+
+The second thing is worse than the resets. The first version of this script
+read the error count from the last field of hey's error lines, which is the
+word `peer`, so it reported `transport_errors=0` for a run that really dropped
+six. The check could not fail. It now reads the count from the bracketed first
+field, verified against the captured output of that failing run — and run 1
+above is the gate correctly failing, with `make` exiting 1.
 
 The kind node publishes host port 8080, which is the port compose uses, so the
 two cannot run at once — `make kind-up` stops the compose stack first. The load
