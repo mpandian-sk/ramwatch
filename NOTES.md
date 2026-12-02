@@ -13,4 +13,6 @@ I added per-IP token-bucket limits with health and metrics exemptions, `Retry-Af
 
 The work endpoint checks projected memory before allocating and samples after each 1 MiB touch. Peak state changes stay in memory during that loop; state snapshots are written outside the state lock at request end, before protective exit, and by the monitor at five-second intervals when dirty. Only the monitor advances the CPU sampling baseline; API reads report its last sample.
 
+For Kubernetes, readiness turns false before a configurable listener delay (5s in the kind Deployment, 0s by default), with a 30s termination grace period. Per-pod `emptyDir` state survives container restarts but resets when Kubernetes replaces a pod; use Kubernetes restart metrics for pod-level restart alerts.
+
 Rotation/write failures and close warnings use separate counters. Verification: `go vet ./...` and `go test -race -count=1 -cover ./...` pass. Docker was verified separately by the user; I did not run it here.

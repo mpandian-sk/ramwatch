@@ -80,10 +80,10 @@ type captureLogger struct {
 }
 
 type requestRecord struct {
-	id, method, path string
-	status           int
-	duration         time.Duration
-	pct              float64
+	id, ip, method, path string
+	status               int
+	duration             time.Duration
+	pct                  float64
 }
 
 func (l *captureLogger) Event(_ string, _ string, pct float64, _ string) {
@@ -94,10 +94,10 @@ func (l *captureLogger) Event(_ string, _ string, pct float64, _ string) {
 
 func (l *captureLogger) WriteErrors() uint64 { l.mu.Lock(); defer l.mu.Unlock(); return l.errors }
 func (l *captureLogger) CloseErrors() uint64 { l.mu.Lock(); defer l.mu.Unlock(); return l.closeErrors }
-func (l *captureLogger) Request(id, method, path string, status int, duration time.Duration, pct float64) {
+func (l *captureLogger) Request(id, ip, method, path string, status int, duration time.Duration, pct float64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.requests = append(l.requests, requestRecord{id: id, method: method, path: path, status: status, duration: duration, pct: pct})
+	l.requests = append(l.requests, requestRecord{id: id, ip: ip, method: method, path: path, status: status, duration: duration, pct: pct})
 }
 
 func TestRecommendationRequiresTimeAndMeaningfulLoad(t *testing.T) {
@@ -470,7 +470,7 @@ func TestRequestMiddlewareSetsIDAndLogsFields(t *testing.T) {
 		t.Fatalf("request logs=%d, want 1", len(logger.requests))
 	}
 	got := logger.requests[0]
-	if got.id != requestID || got.method != "GET" || got.path != "/healthz" || got.status != http.StatusOK {
+	if got.id != requestID || got.ip == "" || got.method != "GET" || got.path != "/healthz" || got.status != http.StatusOK {
 		t.Fatalf("request log=%+v", got)
 	}
 }

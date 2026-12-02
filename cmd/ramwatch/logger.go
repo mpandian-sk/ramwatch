@@ -46,8 +46,8 @@ func (l *eventLogger) Event(level, event string, memoryPct float64, requestID st
 	l.writeEntry(map[string]any{"time": time.Now().UTC().Format(time.RFC3339Nano), "level": level, "event": event, "memory_pct": memoryPct, "request_id": requestID})
 }
 
-func (l *eventLogger) Request(requestID, method, path string, status int, duration time.Duration, memoryPct float64) {
-	l.writeEntry(map[string]any{"time": time.Now().UTC().Format(time.RFC3339Nano), "level": "info", "event": "http_request", "memory_pct": memoryPct, "request_id": requestID, "method": method, "path": path, "status": status, "duration_ms": float64(duration) / float64(time.Millisecond)})
+func (l *eventLogger) Request(requestID, ip, method, path string, status int, duration time.Duration, memoryPct float64) {
+	l.writeEntry(map[string]any{"time": time.Now().UTC().Format(time.RFC3339Nano), "level": "info", "event": "http_request", "memory_pct": memoryPct, "request_id": requestID, "client_ip": ip, "method": method, "path": path, "status": status, "duration_ms": float64(duration) / float64(time.Millisecond)})
 }
 
 func (l *eventLogger) writeEntry(entry map[string]any) {

@@ -93,6 +93,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	shutdownDelay, err := parseShutdownDelay(os.Getenv("RAMWATCH_SHUTDOWN_DELAY"))
+	if err != nil {
+		return err
+	}
 	s, err := service.New(service.Config{Reader: reader, DataDir: env("RAMWATCH_DATA_DIR", "/data"), Logger: logger, Exit: exitAfterRequestLog, EnableWork: enableWork, WorkCapPercent: workCapPercent, MinimumObservation: minimumObservation, RateLimitRate: rateLimit, RateLimitBurst: rateBurst})
 	if err != nil {
 		return err
@@ -113,8 +117,15 @@ func run() error {
 		return err
 	case <-ctx.Done():
 		s.BeginShutdown()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
+		timer := time.NewTimer(shutdownDelay)
+		select {
+		case <-timer.C:
+		case <-shutdownCtx.Done():
+			timer.Stop()
+			return fmt.Errorf("shutdown delay exceeded grace period: %w", shutdownCtx.Err())
+		}
 		if err := httpServer.Shutdown(shutdownCtx); err != nil {
 			return fmt.Errorf("graceful shutdown: %w", err)
 		}
@@ -125,6 +136,17 @@ func run() error {
 		logger.Event("info", "server_stop", currentMemoryPercent(reader), "")
 		return nil
 	}
+}
+
+func parseShutdownDelay(value string) (time.Duration, error) {
+	if value == "" {
+		return 0, nil
+	}
+	delay, err := time.ParseDuration(value)
+	if err != nil || delay < 0 {
+		return 0, fmt.Errorf("RAMWATCH_SHUTDOWN_DELAY must be a non-negative duration")
+	}
+	return delay, nil
 }
 
 func exitAfterRequestLog(code int) {

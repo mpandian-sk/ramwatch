@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -25,6 +26,20 @@ func TestHealthcheckAddressDerivesListenPort(t *testing.T) {
 	}
 	if _, err := healthcheckAddress("", "bad-address"); err == nil {
 		t.Fatal("expected invalid listen address to fail")
+	}
+}
+
+func TestShutdownDelayParsing(t *testing.T) {
+	if got, err := parseShutdownDelay(""); err != nil || got != 0 {
+		t.Fatalf("default delay=%s, err=%v", got, err)
+	}
+	if got, err := parseShutdownDelay("5s"); err != nil || got != 5*time.Second {
+		t.Fatalf("delay=%s, err=%v", got, err)
+	}
+	for _, value := range []string{"bad", "-1s"} {
+		if _, err := parseShutdownDelay(value); err == nil {
+			t.Errorf("parseShutdownDelay(%q) succeeded", value)
+		}
 	}
 }
 

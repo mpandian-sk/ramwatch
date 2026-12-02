@@ -24,7 +24,7 @@ type Logger interface {
 	Event(level, event string, memoryPct float64, requestID string)
 }
 type RequestLogger interface {
-	Request(requestID, method, path string, status int, duration time.Duration, memoryPct float64)
+	Request(requestID, clientIP, method, path string, status int, duration time.Duration, memoryPct float64)
 }
 type Config struct {
 	Reader             cgroup.Reader
@@ -167,7 +167,7 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 			status = http.StatusOK
 		}
 		if logger, ok := s.logger.(RequestLogger); ok {
-			logger.Request(id, r.Method, r.URL.Path, status, time.Since(started), s.currentMemoryPercent())
+			logger.Request(id, clientIP(r.RemoteAddr), r.Method, r.URL.Path, status, time.Since(started), s.currentMemoryPercent())
 		}
 	})
 }

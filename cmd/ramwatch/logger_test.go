@@ -56,7 +56,7 @@ func TestRequestLogsAreJSONToStdoutAndRotatedFile(t *testing.T) {
 	}
 	var stdout bytes.Buffer
 	l.stdout = &stdout
-	l.Request("req-123", "GET", "/usage", 503, 12*time.Millisecond, 96.25)
+	l.Request("req-123", "192.0.2.42", "GET", "/usage", 503, 12*time.Millisecond, 96.25)
 	if err := l.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestRequestLogsAreJSONToStdoutAndRotatedFile(t *testing.T) {
 	if err := json.Unmarshal(fileBytes, &entry); err != nil {
 		t.Fatal(err)
 	}
-	for field, want := range map[string]any{"request_id": "req-123", "method": "GET", "path": "/usage", "status": float64(503), "duration_ms": float64(12), "memory_pct": float64(96.25)} {
+	for field, want := range map[string]any{"request_id": "req-123", "client_ip": "192.0.2.42", "method": "GET", "path": "/usage", "status": float64(503), "duration_ms": float64(12), "memory_pct": float64(96.25)} {
 		if entry[field] != want {
 			t.Errorf("%s=%v, want %v", field, entry[field], want)
 		}

@@ -1,0 +1,45 @@
+groups:
+  - name: ramwatch
+    rules:
+      - alert: MemoryCritical
+        expr: (ramwatch_memory_working_set_bytes / ramwatch_memory_limit_bytes > 0.90) and (ramwatch_memory_limit_no_limit == 0)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ramwatch working set is above 90% of its limit
+          description: Check recent allocations and container memory before the protective 95% exit.
+
+      - alert: MemoryTelemetryMissing
+        expr: up{job="ramwatch"} unless on(job, instance) ramwatch_memory_working_set_bytes
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Ramwatch is up but working-set telemetry is missing
+          description: A missing ratio is NoData, not zero memory; check the metrics handler and scrape configuration.
+
+      - alert: Restarting
+        expr: changes(ramwatch_start_count[10m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Ramwatch process start count changed
+          description: Inspect protective-exit and crash logs; use Kubernetes restart metrics for pod replacements.
+
+      - alert: RateLimiting
+        expr: rate(ramwatch_rate_limited_total[5m]) > 1
+        labels:
+          severity: warning
+        annotations:
+          summary: Ramwatch is rejecting sustained request traffic
+          description: Identify the client IP and check whether legitimate clients need a higher configured rate.
+
+      - alert: ServiceDown
+        expr: (up{job="ramwatch"} == 0) or absent(up{job="ramwatch"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ramwatch scrape target is down or missing
+          description: Check pod readiness, endpoints, scrape configuration, and target discovery.
