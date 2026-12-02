@@ -1,0 +1,10 @@
+# Layer 1 test findings
+
+Issues found during real-container testing and addressed:
+
+1. **Workload cap made the memory thresholds unreachable.** Codex capped `/work` at 50% of the limit, which made every alert threshold unreachable; I only found it by running the load test. The endpoint now uses `RAMWATCH_WORK_CAP_PERCENT` (default `110`) against the cgroup limit. `/work` is a test-only endpoint that deliberately allocates and touches memory and can take the service down. It is disabled by default with `RAMWATCH_ENABLE_WORK=false`; compose enables it for the demo.
+2. **Recommendations changed too quickly and mislabeled headroom.** They now remain `insufficient-data` until the minimum observation window has elapsed (default `10m`, configurable with `RAMWATCH_MIN_OBSERVATION`). Based on peak working set, below 30% is `over-provisioned`, 30–80% is `right-sized`, and above 80% is `raise-limit`.
+3. **GOMEMLIMIT configuration was unclear.** The service reads the cgroup limit at startup and calls `debug.SetMemoryLimit` with approximately 85% of that limit. The monitor refreshes it every 250ms from the current cgroup limit, so a changed limit is picked up; compose does not set a fixed value.
+4. **The allocation count was mislabeled as a concurrency cap.** Four retained allocations limited the test to about 42% of the container limit even though the byte cap allowed more. The held-allocation count limit is removed. The endpoint now limits only two in-flight allocation requests and separately enforces the configured total held-byte percentage cap.
+5. **Event logs omitted current memory usage.** Workload, startup, and shutdown events now report the current working-set percentage when the cgroup reader succeeds.
+6. **Cached test output was misread as missing tests.** The cap and observation-window tests had already been added and were validly cached. Added additional assertions for the two-request in-flight limit and event-log memory percentage; `go test ./...` is rerun after these changes.

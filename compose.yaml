@@ -11,7 +11,9 @@ services:
       RAMWATCH_ADDR: ":8080"
       RAMWATCH_DATA_DIR: /data
       RAMWATCH_LOG_DIR: /logs
-      GOMEMLIMIT: 218MiB
+      RAMWATCH_ENABLE_WORK: "true"
+      RAMWATCH_WORK_CAP_PERCENT: "110"
+      RAMWATCH_MIN_OBSERVATION: 10m
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
